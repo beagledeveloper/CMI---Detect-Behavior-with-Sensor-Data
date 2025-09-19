@@ -1,0 +1,50 @@
+# 学習
+train_batch: 64
+val_batch: 64
+lr: 0.001
+epoch: 150
+
+num_warmup_steps: 7
+
+# 特徴量
+features:
+ - acc_x
+ - acc_y
+ - acc_z
+ - rot_w
+ - rot_x
+ - rot_y
+ - rot_z
+ - acc_mag
+ - rot_angle
+ - acc_mag_jerk
+ - rot_angle_vel
+ - linear_acc_x
+ - linear_acc_y
+ - linear_acc_z
+ - linear_acc_mag
+ - linear_acc_mag_jerk
+ - angular_vel_x
+ - angular_distance
+
+# データ拡張
+random_crop:
+ use: false
+ p: 0.4
+
+gaussian_noise:
+ use: false
+ sigma: 0.001
+ p: 0.4
+
+mixup:
+ use: true
+ p: 0.4
+ alpha: 0.4
+
+# モデル
+model_name: SeResNet1DLSTMClassifier
+model:
+ n_layers: 6
+ dropout: 0.1
+ sequence_size: 128

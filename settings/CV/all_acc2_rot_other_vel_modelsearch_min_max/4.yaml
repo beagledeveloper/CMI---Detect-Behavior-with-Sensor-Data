@@ -1,0 +1,215 @@
+# バッチサイズ
+val_batch: 64
+
+# モデルコンフィグ
+configs:
+ - model_dir: models/all_acc2_rot_other_vel_modelsearch_min_max/1
+   # 特徴量
+   imu_features:
+    - acc_x
+    - acc_y
+    - acc_z
+    - linear_acc_x
+    - linear_acc_y
+    - linear_acc_z
+    - rot_w
+    - rot_x
+    - rot_y
+    - rot_z
+    - angular_vel_x
+    - angular_vel_y
+    - angular_vel_z
+    - rot_angle
+    - rot_angle_vel
+    - angular_distance
+    - acc_mag
+    - acc_mag_jerk
+    - linear_acc_mag
+    - linear_acc_mag_jerk
+    # モデル
+   model_name: SeResNetClassifier3
+   model:
+    sequence_size: 128
+    dropout: 0.2
+    rnn_n_layers: 1
+    rnn_hidden_dim: 256
+    cat_imu_hidden_dim: 256
+    cat_thm_hidden_dim: 256
+    cat_tof_hidden_dim: 256
+    helios_hidden_dim: 256
+    imu: 
+     k1: 3
+     k2: 3
+     hidden_dim: 256
+    thm: 
+     k1: 3
+     k2: 3
+     hidden_dim: 256
+    tof: 
+     k1: 3
+     k2: 3
+     hidden_dim: 256
+   tof_fill_na: 1
+   thm:
+    min_max: true
+   tof:
+    min_max: true
+ - model_dir: models/all_acc2_rot_other_vel_modelsearch_min_max/2
+   # 特徴量
+   imu_features:
+    - acc_x
+    - acc_y
+    - acc_z
+    - linear_acc_x
+    - linear_acc_y
+    - linear_acc_z
+    - rot_w
+    - rot_x
+    - rot_y
+    - rot_z
+    - angular_vel_x
+    - angular_vel_y
+    - angular_vel_z
+    - rot_angle
+    - rot_angle_vel
+    - angular_distance
+    - acc_mag
+    - acc_mag_jerk
+    - linear_acc_mag
+    - linear_acc_mag_jerk
+   # モデル
+   model_name: SeResNetClassifier1
+   model:
+    sequence_size: 128
+    dropout: 0.2
+    rnn_n_layers: 1
+    rnn_hidden_dim: 512
+    cat_imu_hidden_dim: 512
+    cat_thm_hidden_dim: 512
+    cat_tof_hidden_dim: 512
+    helios_hidden_dim: 512
+    imu: 
+     k0: 3
+     k1: 3
+     k2: 3
+     hidden_dim: 256
+    thm: 
+     k0: 3
+     k1: 3
+     k2: 3
+     hidden_dim: 256
+    tof: 
+     k0: 3
+     k1: 3
+     k2: 3
+     hidden_dim: 256
+   tof_fill_na: 1
+   thm:
+    min_max: true
+   tof:
+    min_max: true
+ - model_dir: models/all_acc2_rot_other_vel_modelsearch_min_max/3
+   # 特徴量
+   imu_features:
+    - acc_x
+    - acc_y
+    - acc_z
+    - linear_acc_x
+    - linear_acc_y
+    - linear_acc_z
+    - rot_w
+    - rot_x
+    - rot_y
+    - rot_z
+    - angular_vel_x
+    - angular_vel_y
+    - angular_vel_z
+    - rot_angle
+    - rot_angle_vel
+    - angular_distance
+    - acc_mag
+    - acc_mag_jerk
+    - linear_acc_mag
+    - linear_acc_mag_jerk
+    # モデル
+   model_name: SeResNetClassifier3
+   model:
+    sequence_size: 64
+    dropout: 0.2
+    rnn_n_layers: 1
+    rnn_hidden_dim: 256
+    cat_imu_hidden_dim: 256
+    cat_thm_hidden_dim: 256
+    cat_tof_hidden_dim: 256
+    helios_hidden_dim: 256
+    imu: 
+     k1: 3
+     k2: 3
+     hidden_dim: 256
+    thm: 
+     k1: 3
+     k2: 3
+     hidden_dim: 256
+    tof: 
+     k1: 3
+     k2: 3
+     hidden_dim: 256
+   tof_fill_na: 1
+   thm:
+    min_max: true
+   tof:
+    min_max: true
+ - model_dir: models/all_acc2_rot_other_vel_modelsearch_min_max/4
+   # 特徴量
+   imu_features:
+    - acc_x
+    - acc_y
+    - acc_z
+    - linear_acc_x
+    - linear_acc_y
+    - linear_acc_z
+    - rot_w
+    - rot_x
+    - rot_y
+    - rot_z
+    - angular_vel_x
+    - angular_vel_y
+    - angular_vel_z
+    - rot_angle
+    - rot_angle_vel
+    - angular_distance
+    - acc_mag
+    - acc_mag_jerk
+    - linear_acc_mag
+    - linear_acc_mag_jerk
+   # モデル
+   model_name: SeResNetClassifier1
+   model:
+    sequence_size: 64
+    dropout: 0.2
+    rnn_n_layers: 1
+    rnn_hidden_dim: 512
+    cat_imu_hidden_dim: 512
+    cat_thm_hidden_dim: 512
+    cat_tof_hidden_dim: 512
+    helios_hidden_dim: 512
+    imu: 
+     k0: 3
+     k1: 3
+     k2: 3
+     hidden_dim: 256
+    thm: 
+     k0: 3
+     k1: 3
+     k2: 3
+     hidden_dim: 256
+    tof: 
+     k0: 3
+     k1: 3
+     k2: 3
+     hidden_dim: 256
+   tof_fill_na: 1
+   thm:
+    min_max: true
+   tof:
+    min_max: true

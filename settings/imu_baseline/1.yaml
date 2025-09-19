@@ -1,0 +1,35 @@
+# 学習
+train_batch: 32
+val_batch: 32
+lr: 0.0001
+epoch: 20
+
+num_warmup_steps: 2
+
+# データ拡張
+random_crop:
+ use: false
+ p: 0.4
+
+gaussian_noise:
+ use: false
+ sigma: 0.005
+ p: 0.4
+
+mixup:
+ use: false
+ p: 0.4
+ alpha: 0.4
+
+# モデル
+model:
+ feature_dim: 7
+ hidden_size: 64
+ n_layers: 8
+ dropout: 0.1
+ kernel_sizes:
+   - 11
+   - 7
+   - 5
+ stride: 2
+ sequence_size: 128

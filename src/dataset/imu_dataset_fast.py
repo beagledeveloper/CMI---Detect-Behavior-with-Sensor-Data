@@ -1,0 +1,305 @@
+import random
+
+import pandas as pd
+import numpy as np
+from scipy.spatial.transform import Rotation as R
+
+from tqdm import tqdm
+
+import torch
+from torch.utils.data import Dataset
+
+def remove_gravity_from_acc(acc_data, rot_data):
+
+    if isinstance(acc_data, pd.DataFrame):
+        acc_values = acc_data[['acc_x', 'acc_y', 'acc_z']].values
+    else:
+        acc_values = acc_data
+
+    if isinstance(rot_data, pd.DataFrame):
+        quat_values = rot_data[['rot_x', 'rot_y', 'rot_z', 'rot_w']].values
+    else:
+        quat_values = rot_data
+
+    num_samples = acc_values.shape[0]
+    linear_accel = np.zeros_like(acc_values)
+    
+    gravity_world = np.array([0, 0, 9.81])
+
+    for i in range(num_samples):
+        if np.all(np.isnan(quat_values[i])) or np.all(np.isclose(quat_values[i], 0)):
+            linear_accel[i, :] = acc_values[i, :] 
+            continue
+
+        try:
+            rotation = R.from_quat(quat_values[i])
+            gravity_sensor_frame = rotation.apply(gravity_world, inverse=True)
+            linear_accel[i, :] = acc_values[i, :] - gravity_sensor_frame
+        except ValueError:
+             linear_accel[i, :] = acc_values[i, :]
+             
+    return linear_accel
+
+def calculate_angular_velocity_from_quat(rot_data, time_delta=1/200): # Assuming 200Hz sampling rate
+    if isinstance(rot_data, pd.DataFrame):
+        quat_values = rot_data[['rot_x', 'rot_y', 'rot_z', 'rot_w']].values
+    else:
+        quat_values = rot_data
+
+    num_samples = quat_values.shape[0]
+    angular_vel = np.zeros((num_samples, 3))
+
+    for i in range(num_samples - 1):
+        q_t = quat_values[i]
+        q_t_plus_dt = quat_values[i+1]
+
+        if np.all(np.isnan(q_t)) or np.all(np.isclose(q_t, 0)) or \
+           np.all(np.isnan(q_t_plus_dt)) or np.all(np.isclose(q_t_plus_dt, 0)):
+            continue
+
+        try:
+            rot_t = R.from_quat(q_t)
+            rot_t_plus_dt = R.from_quat(q_t_plus_dt)
+
+            # Calculate the relative rotation
+            delta_rot = rot_t.inv() * rot_t_plus_dt
+            
+            # Convert delta rotation to angular velocity vector
+            # The rotation vector (Euler axis * angle) scaled by 1/dt
+            # is a good approximation for small delta_rot
+            angular_vel[i, :] = delta_rot.as_rotvec() / time_delta
+        except ValueError:
+            # If quaternion is invalid, angular velocity remains zero
+            pass
+            
+    return angular_vel
+
+def calculate_angular_distance(rot_data):
+    if isinstance(rot_data, pd.DataFrame):
+        quat_values = rot_data[['rot_x', 'rot_y', 'rot_z', 'rot_w']].values
+    else:
+        quat_values = rot_data
+
+    num_samples = quat_values.shape[0]
+    angular_dist = np.zeros(num_samples)
+
+    for i in range(num_samples - 1):
+        q1 = quat_values[i]
+        q2 = quat_values[i+1]
+
+        if np.all(np.isnan(q1)) or np.all(np.isclose(q1, 0)) or \
+           np.all(np.isnan(q2)) or np.all(np.isclose(q2, 0)):
+            angular_dist[i] = 0 # Или np.nan, в зависимости от желаемого поведения
+            continue
+        try:
+            # Преобразование кватернионов в объекты Rotation
+            r1 = R.from_quat(q1)
+            r2 = R.from_quat(q2)
+
+            # Вычисление углового расстояния: 2 * arccos(|real(p * q*)|)
+            # где p* - сопряженный кватернион q
+            # В scipy.spatial.transform.Rotation, r1.inv() * r2 дает относительное вращение.
+            # Угол этого относительного вращения - это и есть угловое расстояние.
+            relative_rotation = r1.inv() * r2
+            
+            # Угол rotation vector соответствует угловому расстоянию
+            # Норма rotation vector - это угол в радианах
+            angle = np.linalg.norm(relative_rotation.as_rotvec())
+            angular_dist[i] = angle
+        except ValueError:
+            angular_dist[i] = 0 # В случае недействительных кватернионов
+            pass
+            
+    return angular_dist
+
+def quat_to_euler(q):
+    w, x, y, z = q / np.linalg.norm(q)   # 念のため正規化
+    roll  = np.arctan2(2*(w*x + y*z), 1 - 2*(x**2 + y**2))
+    pitch = np.arcsin (2*(w*y - z*x))
+    yaw   = np.arctan2(2*(w*z + x*y), 1 - 2*(y**2 + z**2))
+    return np.degrees([yaw, pitch, roll])   # ←[ヨー,ピッチ,ロール] を度数法で返す
+
+def quat_to_axis_angle(q):
+    w, x, y, z = q / np.linalg.norm(q)
+    theta = 2 * np.arccos(w)
+    s = np.sqrt(1 - w*w)
+    axis = np.array([x, y, z]) / (s if s > 1e-8 else 1.0)
+    return axis, np.degrees(theta)
+
+def feature_engineering(df):
+    df['acc_mag'] = np.sqrt(df['acc_x']**2 + df['acc_y']**2 + df['acc_z']**2)
+    df['rot_angle'] = 2 * np.arccos(df['rot_w'].clip(-1, 1))
+    df['acc_mag_jerk'] = df['acc_mag'].diff().fillna(0)
+    df['rot_angle_vel'] = df['rot_angle'].diff().fillna(0)
+
+    acc_cols_for_gravity_removal = ['acc_x', 'acc_y', 'acc_z']
+    rot_cols_for_gravity_removal = ['rot_x', 'rot_y', 'rot_z', 'rot_w']
+
+    acc_data_seq = df[acc_cols_for_gravity_removal]
+    rot_data_seq = df[rot_cols_for_gravity_removal]
+    linear_accel_seq_arr = remove_gravity_from_acc(acc_data_seq, rot_data_seq)
+    
+    df['linear_acc_x'] = linear_accel_seq_arr[:, 0]
+    df['linear_acc_y'] = linear_accel_seq_arr[:, 1]
+    df['linear_acc_z'] = linear_accel_seq_arr[:, 2]
+
+    df['linear_acc_mag'] = np.sqrt(df['linear_acc_x']**2 + df['linear_acc_y']**2 + df['linear_acc_z']**2)
+    df['linear_acc_mag_jerk'] = df['linear_acc_mag'].diff().fillna(0)
+
+    angular_vel = calculate_angular_velocity_from_quat(df)
+    df['angular_vel_x'], df['angular_vel_y'], df['angular_vel_z'] = angular_vel[:, 0], angular_vel[:, 1], angular_vel[:, 2]
+    df['angular_distance'] = calculate_angular_distance(df)
+
+    # 各軸回り
+    sin_half_theta = np.sqrt(1 - df['rot_w']**2).replace(0, np.nan)  # 0 で割らないよう NaN
+    df['axis_x'] = df['rot_x'] / sin_half_theta
+    df['axis_y'] = df['rot_y'] / sin_half_theta
+    df['axis_z'] = df['rot_z'] / sin_half_theta
+
+    # roll pitch yaw
+    # 例: rot_x, rot_y, rot_z, rot_w 列を持つ DataFrame df
+    cols = ['rot_x', 'rot_y', 'rot_z', 'rot_w']
+    norm_cols = ['norm_rot_x', 'norm_rot_y', 'norm_rot_z', 'norm_rot_w']
+
+    # 1) クォータニオンを正規化
+    norm = np.linalg.norm(df[cols], axis=1)
+    df[norm_cols] = df[cols].div(norm, axis=0)
+
+    # 2) ロール・ピッチ・ヨー（ラジアン）を計算
+    x, y, z, w = [df[c] for c in norm_cols]
+
+    df['roll_rad'] = np.arctan2( 2*(w*x + y*z), 1 - 2*(x**2 + y**2) )
+
+    df['pitch_rad'] = np.arcsin(
+        np.clip( 2*(w*y - z*x), -1.0, 1.0 )
+    )
+
+    df['yaw_rad'] = np.arctan2( 2*(w*z + x*y), 1 - 2*(y**2 + z**2) )
+
+    return df
+
+class Train_Dataset(Dataset):
+    def __init__(self, df, sequence_ids, gestures_to_classes, config):
+        self.sequence_ids = sequence_ids
+        self.features = config['features']
+        self.sequence_size = config['model']['sequence_size']
+        self.gestures_to_classes = gestures_to_classes
+        self.config = config
+
+        dfs = []
+        for sequence_id in tqdm(sequence_ids):
+            tmp_df = feature_engineering(df.loc[df['sequence_id']==sequence_id].reset_index(drop=True))
+            # 標準化
+            for feature in self.features:
+                mean = tmp_df[feature].mean(skipna=True)
+                std = tmp_df[feature].std(skipna=True, ddof=0)  # 母標準偏差
+                tmp_df[feature] = (tmp_df[feature] - mean) / std  # NaNはそのまま残る
+            # 欠損値補完
+            tmp_df[self.features] = tmp_df[self.features].ffill().bfill().fillna(0)
+            # リストに追加
+            dfs.append(tmp_df.copy())
+        self.df = pd.concat(dfs, ignore_index=True)
+
+        # index -> idxes
+        self.seq_idxes = dict()
+        for i, sequence_id in enumerate(sequence_ids):
+            self.seq_idxes[i] = np.flatnonzero(self.df['sequence_id'] == sequence_id)
+        
+    def __len__(self):
+        return len(self.sequence_ids)
+    
+    def create_sequence(self, idx):
+        # 該当シーケンスを取り出す
+        df = self.df.iloc[self.seq_idxes[idx]].reset_index(drop=True)
+        data, label = df[self.features].to_numpy(), self.gestures_to_classes[df.iloc[0]['gesture']]
+
+        # データ拡張
+        n_rows = data.shape[0]
+        if n_rows >= self.sequence_size:
+            if self.config['random_crop']['use'] and self.config['random_crop']['p'] <= random.uniform(0.0, 1.0):
+                start = random.randint(0, n_rows - self.sequence_size)
+                data = data[start:start + self.sequence_size]
+            else:
+                data = data[-self.sequence_size:]
+        else:
+            padding = np.zeros((self.sequence_size-n_rows, len(self.features)), dtype=np.float32)
+            data = np.vstack([padding, data])
+
+        # gaussian Noise付与
+        if self.config['gaussian_noise']['use'] and self.config['gaussian_noise']['p'] <= random.uniform(0.0, 1.0):
+            data = data + np.random.normal(0, self.config['gaussian_noise']['sigma'], size=data.shape)
+
+        return data, label
+
+    def __getitem__(self, idx):
+        # 該当シーケンスを取り出す
+        data, label = self.create_sequence(idx)
+
+        # One-Hotラベルの作成
+        labels = [0] * len(self.gestures_to_classes)
+        labels[label] = 1
+
+        # MixUpの使用
+        if self.config['mixup']['use'] and self.config['mixup']['p'] <= random.uniform(0.0, 1.0):
+            while True:
+                tmp_idx = random.randint(0, len(self.sequence_ids) - 1)
+                if tmp_idx != idx:
+                    break
+            lam = np.random.beta(self.config['mixup']['alpha'], self.config['mixup']['alpha'])
+            tmp_data, tmp_label = self.create_sequence(tmp_idx)
+
+            data = lam * data + (1-lam) * tmp_data
+            labels[label] = lam
+            labels[tmp_label] = 1-lam
+
+        return torch.tensor(data, dtype=torch.float32), torch.tensor(labels, dtype=torch.float32)
+    
+class Val_Dataset(Dataset):
+    def __init__(self, df, sequence_ids, gestures_to_classes, config):
+        self.sequence_ids = sequence_ids
+        self.features = config['features']
+        self.sequence_size = config['model']['sequence_size']
+        self.gestures_to_classes = gestures_to_classes
+        self.config = config
+
+        dfs = []
+        for sequence_id in tqdm(sequence_ids):
+            tmp_df = feature_engineering(df.loc[df['sequence_id']==sequence_id].reset_index(drop=True))
+            # 標準化
+            for feature in self.features:
+                mean = tmp_df[feature].mean(skipna=True)
+                std = tmp_df[feature].std(skipna=True, ddof=0)  # 母標準偏差
+                tmp_df[feature] = (tmp_df[feature] - mean) / std  # NaNはそのまま残る
+            # 欠損値補完
+            tmp_df[self.features] = tmp_df[self.features].ffill().bfill().fillna(0)
+            # リストに追加
+            dfs.append(tmp_df.copy())
+        self.df = pd.concat(dfs, ignore_index=True)
+
+        # index -> idxes
+        self.seq_idxes = dict()
+        for i, sequence_id in enumerate(sequence_ids):
+            self.seq_idxes[i] = np.flatnonzero(self.df['sequence_id'] == sequence_id)
+        
+    def __len__(self):
+        return len(self.sequence_ids)
+    
+    def create_sequence(self, idx):
+        # 該当シーケンスを取り出す
+        df = self.df.iloc[self.seq_idxes[idx]].reset_index(drop=True)
+        data, label = df[self.features].to_numpy(), self.gestures_to_classes[df.iloc[0]['gesture']]
+
+        n_rows = data.shape[0]
+        if n_rows >= self.sequence_size:
+            data = data[-self.sequence_size:]
+        else:
+            padding = np.zeros((self.sequence_size-n_rows, len(self.features)), dtype=np.float32)
+            data = np.vstack([padding, data])
+
+        return data, label
+    
+    def __getitem__(self, idx):
+        # 該当するシーケンスを取り出す
+        data, label = self.create_sequence(idx)
+
+        return torch.tensor(data, dtype=torch.float32), torch.tensor(label, dtype=torch.float32)

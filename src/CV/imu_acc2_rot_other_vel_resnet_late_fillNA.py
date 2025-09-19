@@ -1,0 +1,166 @@
+import sys, os
+import random
+sys.path.append(os.path.join(os.path.dirname(__file__), ".."))
+import argparse
+import yaml
+import joblib
+
+from tqdm import tqdm
+
+import pandas as pd
+import numpy as np
+
+from sklearn.model_selection import StratifiedGroupKFold
+from sklearn.preprocessing import StandardScaler
+
+import torch
+import torch.nn as nn
+from torch.amp import GradScaler, autocast
+from torch.utils.data import DataLoader
+from torch.optim import AdamW
+
+from timm.scheduler import CosineLRScheduler
+from transformers import get_cosine_schedule_with_warmup
+
+from dataset.imu_dataset_acc2_rot_other_resnet_late_fillNA import Train_Dataset, Val_Dataset
+from labels.gesture import gestures_to_classes, classes_to_gestures
+from models import imu_acc2_rot_other_vel_resnet
+from metric.score import score
+
+def seed_torch(seed=42):
+    random.seed(seed)
+    os.environ['PYTHONHASHSEED'] = str(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed(seed)
+    torch.backends.cudnn.deterministic = True
+
+def factory_model(config):
+    if config['model_name'] == 'ResNetClassifier1':
+        return imu_acc2_rot_other_vel_resnet.ResNetClassifier1(config)
+    elif config['model_name'] == 'ResNetClassifier2':
+        return imu_acc2_rot_other_vel_resnet.ResNetClassifier2(config)
+    elif config['model_name'] == 'SeResNetClassifier1':
+        return imu_acc2_rot_other_vel_resnet.SeResNetClassifier1(config)
+    elif config['model_name'] == 'SeResNetClassifier2':
+        return imu_acc2_rot_other_vel_resnet.SeResNetClassifier2(config)
+    if config['model_name'] == 'ResNetClassifier3':
+        return imu_acc2_rot_other_vel_resnet.ResNetClassifier3(config)
+    elif config['model_name'] == 'ResNetClassifier4':
+        return imu_acc2_rot_other_vel_resnet.ResNetClassifier4(config)
+    elif config['model_name'] == 'SeResNetClassifier3':
+        return imu_acc2_rot_other_vel_resnet.SeResNetClassifier3(config)
+    elif config['model_name'] == 'SeResNetClassifier4':
+        return imu_acc2_rot_other_vel_resnet.SeResNetClassifier4(config)
+    else:
+        raise ValueError('Model Name Key Error.')
+
+import itertools
+
+def generate_combinations(n, step=0.1):
+    # 0.1刻みの候補値 (0.0 ~ 1.0)
+    values = [round(i * step, 10) for i in range(int(1/step) + 1)]
+
+    result = set()
+    for combo in itertools.product(values, repeat=n):
+        if abs(sum(combo) - 1.0) < 1e-9:  # 合計が1.0になるもの
+            # 順列をすべて考慮（setで重複排除）
+            for perm in itertools.permutations(combo):
+                result.add(tuple(perm))
+
+    # リスト形式で返す
+    return [list(r) for r in result]
+
+
+if __name__ == '__main__':
+    # 引数の定義
+    parser = argparse.ArgumentParser(description="YAMLファイルを読み込むスクリプト")
+    parser.add_argument("yaml_file", help="読み込むYAMLファイルのパス")
+    args = parser.parse_args()
+
+    # YAMLファイルの読み込み
+    try:
+        with open(args.yaml_file, 'r', encoding='utf-8') as f:
+            config = yaml.safe_load(f)
+        print(config)
+    except FileNotFoundError:
+        print(f"ファイルが見つかりません: {args.yaml_file}")
+    except yaml.YAMLError as e:
+        print(f"YAMLの読み込み中にエラーが発生しました:\n{e}")
+
+    # Seed固定
+    seed_torch()
+
+    # 学習データ読み込み
+    df = pd.read_csv('train.csv')
+    
+    # 例: df は元の DataFrame、sequence_id がキー列
+    df_unique = (
+        df                 # 元の DataFrame
+        .drop_duplicates(
+            subset='sequence_id',  # 重複判定に使う列
+            keep='first'           # 'first' → 最初の行を残す（'last' なら最後）
+        )
+        .reset_index(drop=True)    # 行番号を振り直す（任意）
+    ).reset_index(drop=True)
+
+    y       = df_unique["gesture"]          # ← クラス（カテゴリ変数）
+    groups  = df_unique["subject"]          # ← グループ（同じ subject は同一 Fold）
+
+    # 入力特徴は使わなくても OK（split の第 1 引数用にダミーを渡す）
+    X_dummy = pd.DataFrame(index=df_unique.index)
+    # 交差検証の定義
+    cv = StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=42)
+
+    results = list()
+    gts = list()
+    for config_id, conf in enumerate(config['configs']):
+        model_dir = conf['model_dir']
+        arrays = list()
+        # 交差検証
+        for fold, (train_idx, val_idx) in enumerate(cv.split(X_dummy, y, groups), start=1):
+            # sequence idを取得
+            val_seq_ids = df_unique.iloc[val_idx]['sequence_id'].values
+            # Scaler読み込み
+            feature_scaler = joblib.load(os.path.join(model_dir, f"scaler_{fold}.pkl"))
+            val_dataset = Val_Dataset(df, val_seq_ids, gestures_to_classes, conf, feature_scaler=feature_scaler)
+            # DataLoaderインスタンス生成
+            val_dataloader = DataLoader(dataset=val_dataset, batch_size=config['val_batch'], shuffle=False)
+
+            # model読み込み
+            model = factory_model(conf)
+            model.to('cuda')
+            model.load_state_dict(torch.load(os.path.join(model_dir, f"model_{fold}.pth")))
+            model.eval()
+                
+            # 検証ループ
+            for inputs, labels in val_dataloader:
+                inputs = inputs.to('cuda')
+                with torch.no_grad():
+                    outputs = model(inputs)
+
+                for output, label in zip(outputs, labels):
+                    arrays.append(output.cpu().numpy())
+                    if config_id == 0:
+                        gts.append(classes_to_gestures[int(label)])
+        results.append(np.vstack(arrays))
+    
+    combinations = generate_combinations(len(results), step=0.05)
+    for combination in combinations:
+        output_array = np.zeros_like(results[0], dtype=np.float64)
+        print(f"weights: {combination}")
+        for result_array, weight in zip(results, combination):
+            output_array += result_array * weight
+
+        submission_records = []
+        solution_records = []
+        record_id = 0
+        for pred, label in zip(output_array, gts):
+            pred_label = int(np.argmax(pred))
+            submission_records.append({'id': record_id, 'gesture': classes_to_gestures[pred_label]})
+            solution_records.append({'id': record_id, 'gesture': label})
+            record_id += 1
+        submission_df = pd.DataFrame(submission_records)
+        solution_df = pd.DataFrame(solution_records) 
+        print(f"score: {score(solution_df, submission_df, 'id')}")
+        print('*'*30, flush=True)

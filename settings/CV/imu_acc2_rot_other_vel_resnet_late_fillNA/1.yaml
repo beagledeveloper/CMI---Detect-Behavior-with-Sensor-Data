@@ -1,0 +1,153 @@
+# バッチサイズ
+val_batch: 64
+
+# モデルコンフィグ
+configs:
+ - model_dir: models/imu_acc2_rot_other_vel_resnet_late_fillNA/1
+   # 特徴量
+   imu_features:
+    - acc_x
+    - acc_y
+    - acc_z
+    - rot_w
+    - rot_x
+    - rot_y
+    - rot_z
+    - acc_mag
+    - rot_angle
+    - acc_mag_jerk
+    - rot_angle_vel
+    - linear_acc_x
+    - linear_acc_y
+    - linear_acc_z
+    - linear_acc_mag
+    - linear_acc_mag_jerk
+    - angular_vel_x
+    - angular_vel_y
+    - angular_vel_z
+    - angular_distance
+    # モデル
+   model_name: SeResNetClassifier2
+   model:
+    sequence_size: 128
+    dropout: 0.2
+    rnn_n_layers: 1
+    imu:
+      k0: 3
+      k1: 3
+      hidden_dim: 128
+    cat_imu:
+      k0: 3
+      hidden_dim: 256
+    rnn_hidden_dim: 256
+ - model_dir: models/imu_acc2_rot_other_vel_resnet_late_fillNA/2
+   # 特徴量
+   imu_features:
+    - acc_x
+    - acc_y
+    - acc_z
+    - rot_w
+    - rot_x
+    - rot_y
+    - rot_z
+    - acc_mag
+    - rot_angle
+    - acc_mag_jerk
+    - rot_angle_vel
+    - linear_acc_x
+    - linear_acc_y
+    - linear_acc_z
+    - linear_acc_mag
+    - linear_acc_mag_jerk
+    - angular_vel_x
+    - angular_vel_y
+    - angular_vel_z
+    - angular_distance
+   # モデル
+   model_name: SeResNetClassifier2
+   model:
+    sequence_size: 64
+    dropout: 0.2
+    rnn_n_layers: 1
+    imu:
+     k0: 3
+     k1: 3
+     hidden_dim: 128
+    cat_imu:
+     k0: 3
+     hidden_dim: 256
+    rnn_hidden_dim: 256
+ - model_dir: models/imu_acc2_rot_other_vel_resnet_late_fillNA/3
+   # 特徴量
+   imu_features:
+    - acc_x
+    - acc_y
+    - acc_z
+    - rot_w
+    - rot_x
+    - rot_y
+    - rot_z
+    - acc_mag
+    - rot_angle
+    - acc_mag_jerk
+    - rot_angle_vel
+    - linear_acc_x
+    - linear_acc_y
+    - linear_acc_z
+    - linear_acc_mag
+    - linear_acc_mag_jerk
+    - angular_vel_x
+    - angular_vel_y
+    - angular_vel_z
+    - angular_distance
+    # モデル
+   model_name: SeResNetClassifier3
+   model:
+    sequence_size: 128
+    dropout: 0.2
+    rnn_n_layers: 1
+    imu:
+      k1: 3
+      k2: 3
+      hidden_dim: 128
+    cat_imu:
+      k0: 3
+      hidden_dim: 256
+    rnn_hidden_dim: 256
+ - model_dir: models/imu_acc2_rot_other_vel_resnet_late_fillNA/4
+   # 特徴量
+   imu_features:
+    - acc_x
+    - acc_y
+    - acc_z
+    - rot_w
+    - rot_x
+    - rot_y
+    - rot_z
+    - acc_mag
+    - rot_angle
+    - acc_mag_jerk
+    - rot_angle_vel
+    - linear_acc_x
+    - linear_acc_y
+    - linear_acc_z
+    - linear_acc_mag
+    - linear_acc_mag_jerk
+    - angular_vel_x
+    - angular_vel_y
+    - angular_vel_z
+    - angular_distance
+   # モデル
+   model_name: SeResNetClassifier3
+   model:
+    sequence_size: 64
+    dropout: 0.2
+    rnn_n_layers: 1
+    imu:
+     k1: 3
+     k2: 3
+     hidden_dim: 128
+    cat_imu:
+     k0: 3
+     hidden_dim: 256
+    rnn_hidden_dim: 256
